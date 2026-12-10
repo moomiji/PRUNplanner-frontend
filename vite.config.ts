@@ -47,7 +47,7 @@ export function skipEmptyChunks(): Plugin {
 
 // https://vite.dev/config/
 export default defineConfig({
-	base: "/",
+	base: "/old/",
 	define: {
 		__INDEXEDDB_VERSION__: JSON.stringify(indexedDBVersion),
 		__APP_VERSION__: JSON.stringify(appVersion),
