@@ -26,9 +26,9 @@
 	import { ChevronLeftSharp } from "@vicons/material";
 
 	/**
-	 * One building type: what its interval earns and costs, the interval
-	 * control (field, slider, presets), the charts, and the materials for
-	 * one repair of all its buildings. The #fio slot sits beside them.
+	 * One building type or the combined plan: what its interval earns and
+	 * costs, the interval controls, charts and repair materials. The #fio
+	 * slot is shown for one building type.
 	 *
 	 * @author jplacht
 	 */
@@ -38,6 +38,8 @@
 		materials,
 		ages = [],
 		back = false,
+		all = false,
+		allCount = undefined,
 	} = defineProps<{
 		building: IRepairBuilding;
 		interval: number;
@@ -45,6 +47,8 @@
 		ages?: number[];
 		/** phone: a back button to the list */
 		back?: boolean;
+		all?: boolean;
+		allCount?: number;
 	}>();
 
 	const emit = defineEmits<{
@@ -125,7 +129,13 @@
 
 <template>
 	<section
-		:aria-label="$t('plan.tools.repair_analysis.detail.label')"
+		:aria-label="
+			$t(
+				all
+					? 'plan.tools.repair_analysis.detail.all_label'
+					: 'plan.tools.repair_analysis.detail.label'
+			)
+		"
 		class="flex flex-col gap-2.5 min-w-0 p-3 md:px-4.5 bg-surface border border-line rounded-panel">
 		<div class="flex justify-between items-end flex-wrap gap-x-6 gap-y-2">
 			<div class="flex items-center gap-3">
@@ -140,14 +150,28 @@
 				</PButton>
 				<div class="flex flex-col">
 					<h2 class="text-lg font-bold text-ink-strong">
-						{{ building.amount }}× {{ building.ticker }}
+						{{
+							all
+								? $t(
+										"plan.tools.repair_analysis.detail.all_title"
+									)
+								: `${building.amount}× ${building.ticker}`
+						}}
 					</h2>
 					<span class="text-xs text-muted">
 						{{
-							$t("plan.tools.repair_analysis.detail.subtitle", {
-								name: building.name,
-								n: building.amount,
-							})
+							all
+								? $t(
+										"plan.tools.repair_analysis.detail.all_subtitle",
+										{ n: allCount ?? building.amount }
+									)
+								: $t(
+										"plan.tools.repair_analysis.detail.subtitle",
+										{
+											name: building.name,
+											n: building.amount,
+										}
+									)
 						}}
 					</span>
 				</div>
@@ -183,7 +207,9 @@
 						{{
 							interval === building.best
 								? $t(
-										"plan.tools.repair_analysis.detail.is_best"
+										all
+											? "plan.tools.repair_analysis.detail.all_is_best"
+											: "plan.tools.repair_analysis.detail.is_best"
 									)
 								: inRange
 									? $t(
@@ -324,7 +350,7 @@
 			:ages="ages" />
 
 		<div class="flex flex-wrap gap-x-5 gap-y-3 pt-2.5 border-t border-line">
-			<div class="flex-[1_1_280px] min-w-0">
+			<div v-if="!all" class="flex-[1_1_280px] min-w-0">
 				<slot name="fio" />
 			</div>
 			<RepairMaterialList
@@ -332,10 +358,21 @@
 				:list="materials"
 				:limit="back ? 6 : undefined"
 				:title="
-					$t('plan.tools.repair_analysis.detail.materials_title', {
-						n: building.amount,
-						day: interval,
-					})
+					all
+						? $t(
+								'plan.tools.repair_analysis.detail.all_materials_title',
+								{
+									n: allCount ?? building.amount,
+									day: interval,
+								}
+							)
+						: $t(
+								'plan.tools.repair_analysis.detail.materials_title',
+								{
+									n: building.amount,
+									day: interval,
+								}
+							)
 				" />
 		</div>
 	</section>

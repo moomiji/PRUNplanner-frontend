@@ -13,10 +13,10 @@
 	import { PButton, PInputNumber } from "@/ui";
 
 	/**
-	 * Every building type of the plan with its best interval, good range,
-	 * the chosen interval and its profit. The last column is the next due
-	 * date with a FIO site (`due`), else a good-range bar. `cards` lays the
-	 * rows out as tappable cards for phones.
+	 * Every building type plus an optional combined analysis, with best
+	 * intervals, the chosen interval and profit. The last column is the next
+	 * due date with a FIO site (`due`), else a good-range bar. `cards` lays
+	 * the rows out as tappable cards for phones.
 	 *
 	 * @author jplacht
 	 */
@@ -26,6 +26,11 @@
 		selected = undefined,
 		due = undefined,
 		cards = false,
+		allBuilding = undefined,
+		allCount = undefined,
+		allInterval = undefined,
+		allSelected = false,
+		allDue = undefined,
 	} = defineProps<{
 		buildings: IRepairBuilding[];
 		intervals: Record<string, number>;
@@ -33,18 +38,27 @@
 		/** days until the next due building per type, with a FIO site */
 		due?: Record<string, number | undefined>;
 		cards?: boolean;
+		allBuilding?: IRepairBuilding;
+		allCount?: number;
+		allInterval?: number;
+		allSelected?: boolean;
+		allDue?: number;
 	}>();
 
 	const emit = defineEmits<{
 		(e: "select", ticker: string): void;
 		(e: "update:interval", ticker: string, value: number): void;
+		(e: "select-all"): void;
 		(e: "reset"): void;
 	}>();
 
 	const inRange = (b: IRepairBuilding) =>
 		intervals[b.ticker] >= b.range[0] && intervals[b.ticker] <= b.range[1];
-	const profit = (b: IRepairBuilding) => {
-		const v = b.curve[intervals[b.ticker]].profit * b.amount;
+	const profit = (
+		b: IRepairBuilding,
+		interval: number = intervals[b.ticker]
+	) => {
+		const v = b.curve[interval].profit * b.amount;
 		return (v > 0 ? "+" : "") + formatNumber(v, 0);
 	};
 	// 96 px range bar
@@ -77,6 +91,42 @@
 				{{ $t("plan.tools.repair_analysis.list.reset") }}
 			</PButton>
 		</div>
+
+		<button
+			v-if="allBuilding && allInterval !== undefined"
+			type="button"
+			class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-0.5 w-full min-h-11 py-2 px-3 text-start border border-line rounded-panel cursor-pointer"
+			:class="
+				allSelected
+					? 'bg-selected'
+					: 'bg-surface hover:bg-hover'
+			"
+			:aria-pressed="allSelected"
+			data-testid="repair-all-analysis"
+			@click="emit('select-all')">
+			<span class="font-bold text-ink-strong">
+				{{ $t("plan.tools.repair_analysis.list.all_buildings") }}
+				<span class="ms-1 text-muted">
+					({{ allCount ?? allBuilding.amount }})
+				</span>
+			</span>
+			<span>
+				<RepairDueTag v-if="allDue !== undefined" :days="allDue" />
+			</span>
+			<span class="text-sm text-muted-strong">
+				{{
+					$t("plan.tools.repair_analysis.list.card_interval", {
+						day: allInterval,
+						best: allBuilding.best,
+						from: allBuilding.range[0],
+						to: allBuilding.range[1],
+					})
+				}}
+			</span>
+			<span class="text-sm text-muted-strong text-end">
+				{{ profit(allBuilding, allInterval) }}
+			</span>
+		</button>
 
 		<template v-if="cards">
 			<button

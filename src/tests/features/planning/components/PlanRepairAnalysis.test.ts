@@ -262,6 +262,32 @@ describe("PlanRepairAnalysis", () => {
 		expect(bill()).toContain("1,650 ȼ · 13.6 t · 14.9 m³");
 	});
 
+	it("analyzes all buildings together at one common interval", async () => {
+		const { wrapper } = await mountAnalysis();
+		const allOption = wrapper.find("[data-testid=repair-all-analysis]");
+		const list = wrapper.findComponent(RepairBuildingList);
+
+		await allOption.trigger("click");
+
+		expect(detail(wrapper).props("all")).toBe(true);
+		const combined = detail(wrapper).props("building");
+		const types = list.props("buildings");
+		expect(combined.curve[60].profit).toBeCloseTo(
+			types.reduce(
+				(sum, building) =>
+					sum + building.curve[60].profit * building.amount,
+				0
+			)
+		);
+
+		detailField(wrapper).vm.$emit("update:value", 60);
+		await wrapper.vm.$nextTick();
+
+		expect(detailField(wrapper).props("value")).toBe(60);
+		expect(rowField(wrapper, "FRM").props("value")).toBe(60);
+		expect(rowField(wrapper, "EXT").props("value")).toBe(60);
+	});
+
 	it("warns on both fields outside the good range", async () => {
 		const { wrapper } = await mountAnalysis();
 		await selectRow(wrapper, "FRM");

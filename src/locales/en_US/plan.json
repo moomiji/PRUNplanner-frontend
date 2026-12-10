@@ -277,16 +277,21 @@
 				"best": "Best (good)",
 				"interval": "Interval (d)",
 				"interval_label": "Repair interval for {ticker} in days",
+				"all_buildings": "All buildings",
 				"next_due": "Next due",
 				"good_range": "Good range",
 				"card_interval": "Every {day} d · best {best} ({from}–{to})"
 			},
 			"detail": {
 				"label": "Building detail",
+				"all_label": "All buildings detail",
+				"all_title": "All buildings",
+				"all_subtitle": "Combined analysis · common interval for all {n} buildings",
 				"back": "Back to buildings",
 				"subtitle": "{name} · values for all {n}",
 				"profit_every": "Profit every {day} d",
 				"is_best": "best for this building",
+				"all_is_best": "best common interval",
 				"in_range": "in good range, {delta}",
 				"vs_best": "{delta} vs. {best} d",
 				"bill": "Repair bill",
@@ -298,7 +303,8 @@
 				"n_days": "{n} days",
 				"presets": "Presets",
 				"preset_best": "Best · {n} d",
-				"materials_title": "One repair of all {n} at {day} d"
+				"materials_title": "One repair of all {n} at {day} d",
+				"all_materials_title": "One repair of all {n} buildings every {day} d"
 			},
 			"all": {
 				"title": "All buildings, one repair each",

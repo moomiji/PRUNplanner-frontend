@@ -8,6 +8,7 @@
 		toRef,
 		watch,
 	} from "vue";
+	import { useI18n } from "vue-i18n";
 	import { debounce, type DebouncedFunc } from "lodash-es";
 
 	// Stores
@@ -28,6 +29,9 @@
 	// Util
 	import {
 		dueInDays,
+		findOptimalRepairDay,
+		goodRange,
+		repairCostSplit,
 		REPAIR_DAY_MAX,
 	} from "@/features/repair_analysis/repairAnalysis.util";
 	import { isInfrastructureBuilding } from "@/features/fio_repair/fioRepair.util";
@@ -37,7 +41,10 @@
 
 	// Types & Interfaces
 	import type { IPlanRepairAnalysisDataProp } from "@/features/planning/components/tools/planRepairAnalysis.types";
-	import type { IRepairFIOBuilding } from "@/features/repair_analysis/useRepairAnalysis.types";
+	import type {
+		IRepairBuilding,
+		IRepairFIOBuilding,
+	} from "@/features/repair_analysis/useRepairAnalysis.types";
 
 	// UI
 	import { PIcon, PNotice, PTooltip } from "@/ui";
@@ -66,12 +73,71 @@
 		},
 	});
 
+	const { t } = useI18n();
 	const DAY_MS = 86_400_000;
 
 	const { buildings, materialsFor, materialsForAll } = useRepairAnalysis(
 		toRef(props, "data"),
 		toRef(props, "cxUuid"),
 		toRef(props, "planetNaturalId")
+	);
+	const ALL_BUILDINGS = "__all__";
+
+	const allBuilding = computed<IRepairBuilding | undefined>(() => {
+		const types = buildings.value;
+		if (!types.length) return undefined;
+
+		const curve = types[0].curve.map((element) => ({
+			...element,
+			dailyRevenue: 0,
+			dailyRevenue_integral: 0,
+			dailyRevenue_norm: 0,
+			materials: [] as typeof element.materials,
+			repair: 0,
+			dailyRepair: 0,
+			profit: 0,
+		}));
+		let productionValue = 0;
+		let workforceCost = 0;
+		for (const building of types) {
+			productionValue += building.productionValue * building.amount;
+			workforceCost += building.workforceCost * building.amount;
+			for (let day = 0; day < curve.length; day++) {
+				const source = building.curve[day];
+				const target = curve[day];
+				target.dailyRevenue += source.dailyRevenue * building.amount;
+				target.dailyRevenue_integral +=
+					source.dailyRevenue_integral * building.amount;
+				target.dailyRevenue_norm +=
+					source.dailyRevenue_norm * building.amount;
+				target.materials.push(
+					...source.materials.map((material) => ({
+						...material,
+						amount: material.amount * building.amount,
+					}))
+				);
+				target.repair += source.repair * building.amount;
+				target.dailyRepair += source.dailyRepair * building.amount;
+				target.profit += source.profit * building.amount;
+			}
+		}
+
+		const best = Math.max(1, findOptimalRepairDay(curve).day);
+		return {
+			ticker: ALL_BUILDINGS,
+			name: t("plan.tools.repair_analysis.list.all_buildings"),
+			amount: 1,
+			constructionMaterials: [],
+			productionValue,
+			workforceCost,
+			curve,
+			split: repairCostSplit(curve, productionValue),
+			best,
+			range: goodRange(curve, best),
+		};
+	});
+	const allBuildingCount = computed(() =>
+		buildings.value.reduce((sum, building) => sum + building.amount, 0)
 	);
 
 	/*
@@ -93,6 +159,16 @@
 			])
 		)
 	);
+	const allInterval = computed(() => {
+		const first = buildings.value[0];
+		if (!first || !allBuilding.value) return 1;
+		const firstInterval = intervals.value[first.ticker];
+		return buildings.value.every(
+			(building) => intervals.value[building.ticker] === firstInterval
+		)
+			? firstInterval
+			: allBuilding.value.best;
+	});
 
 	type IntervalSource = "input" | "slider" | "preset" | "reset";
 	// a burst of slider steps or +/- clicks is one event per type
@@ -138,6 +214,12 @@
 		);
 	}
 
+	function setAllInterval(value: number, source: IntervalSource): void {
+		const day = clamp(Math.round(value), 1, REPAIR_DAY_MAX);
+		for (const building of buildings.value)
+			setInterval(building.ticker, day, source);
+	}
+
 	function resetAll(): void {
 		overrides.value = {};
 		trackInterval("reset", "all", true);
@@ -147,8 +229,10 @@
 	 * Selection; on phones the list opens the detail as its own view
 	 */
 	const selected: Ref<string | undefined> = ref(undefined);
+	const selectedAll = computed(() => selected.value === ALL_BUILDINGS);
 	const selectedBuilding = computed(
 		() =>
+			(selectedAll.value ? allBuilding.value : undefined) ??
 			buildings.value.find((b) => b.ticker === selected.value) ??
 			buildings.value[0]
 	);
@@ -180,7 +264,9 @@
 	 * Materials, only for the chosen intervals
 	 */
 	const selectedMaterials = computed(() =>
-		selectedBuilding.value
+		selectedAll.value
+			? materialsForAll(() => allInterval.value)
+			: selectedBuilding.value
 			? materialsFor(
 					selectedBuilding.value,
 					intervals.value[selectedBuilding.value.ticker]
@@ -240,6 +326,9 @@
 		(fioBuildings.value[ticker] ?? [])
 			.map((b) => b.ageDays)
 			.filter((a): a is number => a !== undefined);
+	const allAges = computed(() =>
+		buildings.value.flatMap((building) => ages(building.ticker))
+	);
 
 	// days until the first building of each type is due
 	const due = computed(() => {
@@ -253,13 +342,23 @@
 		}
 		return result;
 	});
+	const allDue = computed(() => {
+		if (fioState.value !== "site") return undefined;
+		const days = allAges.value.map((age) =>
+			dueInDays(allInterval.value, age)
+		);
+		return days.length ? Math.min(...days) : undefined;
+	});
 
 	const nextDue = computed(() => {
 		let next: { ticker: string; index: number; days: number } | undefined;
 		for (const b of buildings.value)
 			for (const f of fioBuildings.value[b.ticker] ?? []) {
 				if (f.ageDays === undefined) continue;
-				const days = dueInDays(intervals.value[b.ticker], f.ageDays);
+				const interval = selectedAll.value
+					? allInterval.value
+					: intervals.value[b.ticker];
+				const days = dueInDays(interval, f.ageDays);
 				if (!next || days < next.days)
 					next = { ticker: b.ticker, index: f.index, days };
 			}
@@ -281,7 +380,9 @@
 		let best = 0;
 		let perDay = 0;
 		for (const b of buildings.value) {
-			const day = intervals.value[b.ticker];
+			const day = selectedAll.value
+				? allInterval.value
+				: intervals.value[b.ticker];
 			profit += b.curve[day].profit * b.amount;
 			best += b.curve[b.best].profit * b.amount;
 			perDay += b.curve[day].repair * b.amount;
@@ -419,11 +520,17 @@
 				class="@min-[1100px]:col-start-1 @min-[1100px]:row-start-1"
 				:buildings="buildings"
 				:intervals="intervals"
-				:selected="selectedBuilding.ticker"
+				:selected="selectedAll ? ALL_BUILDINGS : selectedBuilding.ticker"
+				:all-building="allBuilding"
+				:all-count="allBuildingCount"
+				:all-interval="allInterval"
+				:all-selected="selectedAll"
+				:all-due="allDue"
 				:due="due"
 				:cards="isPhone"
 				@select="select"
 				@update:interval="(t, v) => setInterval(t, v, 'input')"
+				@select-all="select(ALL_BUILDINGS)"
 				@reset="resetAll" />
 
 			<RepairBuildingDetail
@@ -431,17 +538,25 @@
 				class="@min-[1100px]:col-start-2 @min-[1100px]:row-start-1 @min-[1100px]:row-span-2"
 				:back="isPhone"
 				:building="selectedBuilding"
-				:interval="intervals[selectedBuilding.ticker]"
+				:all-count="allBuildingCount"
+				:interval="
+					selectedAll
+						? allInterval
+						: intervals[selectedBuilding.ticker]
+				"
 				:materials="selectedMaterials!"
-				:ages="ages(selectedBuilding.ticker)"
+				:ages="selectedAll ? allAges : ages(selectedBuilding.ticker)"
+				:all="selectedAll"
 				@update:interval="
 					(v, source) =>
-						setInterval(selectedBuilding!.ticker, v, source)
+						selectedAll
+							? setAllInterval(v, source)
+							: setInterval(selectedBuilding!.ticker, v, source)
 				"
 				@back="phoneDetail = false">
 				<template #fio>
 					<RepairFIOBuildings
-						v-if="fioState === 'site'"
+						v-if="fioState === 'site' && !selectedAll"
 						:ticker="selectedBuilding.ticker"
 						:planet="planetLabel"
 						:buildings="fioBuildings[selectedBuilding.ticker] ?? []"
